@@ -98,8 +98,10 @@ else
         containerd.io \
         docker-buildx-plugin \
         docker-compose-plugin
-    systemctl enable --now docker
 fi
+
+echo "==> Ensuring Docker service is enabled and running"
+systemctl enable --now docker
 
 echo "==> Adding '${DEPLOY_USER}' to docker group"
 usermod -aG docker "${DEPLOY_USER}"
@@ -109,6 +111,19 @@ install -d -m 755 -o "${DEPLOY_USER}" -g "${DEPLOY_USER}" "${APP_DIR}"
 install -d -m 755 "${APP_DIR}/data"
 chown -R "${DEPLOY_USER}:${DEPLOY_USER}" "${APP_DIR}"
 chown -R "${DATA_UID}:${DATA_UID}" "${APP_DIR}/data"
+
+ENV_FILE="${APP_DIR}/.env"
+if [[ ! -f "${ENV_FILE}" ]]; then
+    cat > "${ENV_FILE}" <<'EOF'
+TELEGRAM_BOT_TOKEN=
+AVIASALES_API_TOKEN=
+EOF
+    echo "Created .env template at ${ENV_FILE}"
+else
+    echo "Existing .env preserved at ${ENV_FILE}"
+fi
+chown "${DEPLOY_USER}:${DEPLOY_USER}" "${ENV_FILE}"
+chmod 600 "${ENV_FILE}"
 
 echo "==> Configuring firewall"
 ufw allow "${SSH_PORT}/tcp"
@@ -131,8 +146,10 @@ Docker:          ${DOCKER_VERSION}
 Compose:         ${COMPOSE_VERSION}
 
 Manual next steps:
-1. Create ${APP_DIR}/.env with TELEGRAM_BOT_TOKEN and AVIASALES_API_TOKEN.
-   Set owner ${DEPLOY_USER}:${DEPLOY_USER} and permissions 600.
+1. Edit ${APP_DIR}/.env and fill in TELEGRAM_BOT_TOKEN and AVIASALES_API_TOKEN:
+   sudo -u deploy nano ${APP_DIR}/.env
+   The file is created with empty token values and permissions 600.
+   DB_PATH is configured by docker-compose.yml (/data/flight_prices.db).
 2. Add SSH secrets to the app GitHub repository:
    VPS_HOST, VPS_PORT, VPS_USER, VPS_SSH_KEY, VPS_KNOWN_HOSTS.
 3. Push to main in the app repository (or run the CI/CD workflow manually)

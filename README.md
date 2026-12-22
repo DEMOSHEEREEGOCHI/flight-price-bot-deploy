@@ -62,26 +62,28 @@ ls -ld /opt/flight-price-bot /opt/flight-price-bot/data
 - `/opt/flight-price-bot` принадлежит `deploy:deploy`;
 - `/opt/flight-price-bot/data` принадлежит uid `1000`.
 
-## Создание `.env` на VPS
+## Заполнение `.env` на VPS
 
-Скрипт не создаёт файл с секретами. Создай его вручную:
+При первом запуске скрипт создаёт `/opt/flight-price-bot/.env` с пустыми полями:
+
+```env
+TELEGRAM_BOT_TOKEN=
+AVIASALES_API_TOKEN=
+```
+
+с владельцем `deploy:deploy` и правами `600`. При повторном запуске существующий
+`.env` не перезаписывается.
+
+Впиши значения токенов вручную:
 
 ```bash
 sudo -u deploy nano /opt/flight-price-bot/.env
 ```
 
-Содержимое:
-
-```env
-TELEGRAM_BOT_TOKEN=...
-AVIASALES_API_TOKEN=...
-```
-
-Права:
+Проверь, что обе переменные заполнены (сами значения в вывод не попадут):
 
 ```bash
-sudo chown deploy:deploy /opt/flight-price-bot/.env
-sudo chmod 600 /opt/flight-price-bot/.env
+sudo grep -E '^(TELEGRAM_BOT_TOKEN|AVIASALES_API_TOKEN)=.+' /opt/flight-price-bot/.env
 ```
 
 В контейнере путь к БД задаётся через `docker-compose.yml`:
