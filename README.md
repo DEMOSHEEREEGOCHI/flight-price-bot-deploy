@@ -1,0 +1,159 @@
+# Flight Price Bot — VPS Deployment
+
+Репозиторий для первичной подготовки Ubuntu VPS под приложение Flight Price Bot.
+Docker-образ и CI/CD workflow находятся в отдельном app-репозитории; этот репозиторий
+только настраивает сервер.
+
+## Требования
+
+- Ubuntu 22.04/24.04 VPS (поддерживается также Debian);
+- доступ root или sudo;
+- публичный SSH-ключ для пользователя деплоя;
+- токены `TELEGRAM_BOT_TOKEN` и `AVIASALES_API_TOKEN`;
+- доступ к настройкам GitHub app-репозитория.
+
+## Быстрый старт
+
+Клонируй репозиторий на VPS и запусти скрипт под root, передав публичный SSH-ключ:
+
+```bash
+git clone <URL_ЭТОГО_РЕПОЗИТОРИЯ>
+cd flight-price-bot-deploy
+sudo bash setup-vps.sh "ssh-ed25519 AAAA... flight-price-bot-deploy"
+```
+
+Альтернативно ключ можно передать через переменную окружения:
+
+```bash
+DEPLOY_PUBKEY="ssh-ed25519 AAAA... flight-price-bot-deploy" sudo -E bash setup-vps.sh
+```
+
+Параметры скрипта можно переопределить переменными окружения:
+
+```bash
+DEPLOY_USER=deploy \
+APP_DIR=/opt/flight-price-bot \
+DATA_UID=1000 \
+SSH_PORT=22 \
+sudo -E bash setup-vps.sh "ssh-ed25519 AAAA... flight-price-bot-deploy"
+```
+
+Если SSH-порт отличается от 22, обязательно передай `SSH_PORT`, чтобы firewall
+разрешил вход по нужному порту.
+
+Скрипт идемпотентен: повторный запуск не создаёт дубликаты пользователя,
+SSH-ключа и каталогов.
+
+## Проверка после скрипта
+
+```bash
+id deploy
+docker --version
+docker compose version
+sudo -u deploy docker ps
+ls -ld /opt/flight-price-bot /opt/flight-price-bot/data
+```
+
+Ожидается:
+
+- пользователь `deploy` существует;
+- Docker и Compose plugin установлены;
+- `sudo -u deploy docker ps` выполняется без ошибки доступа;
+- `/opt/flight-price-bot` принадлежит `deploy:deploy`;
+- `/opt/flight-price-bot/data` принадлежит uid `1000`.
+
+## Создание `.env` на VPS
+
+Скрипт не создаёт файл с секретами. Создай его вручную:
+
+```bash
+sudo -u deploy nano /opt/flight-price-bot/.env
+```
+
+Содержимое:
+
+```env
+TELEGRAM_BOT_TOKEN=...
+AVIASALES_API_TOKEN=...
+```
+
+Права:
+
+```bash
+sudo chown deploy:deploy /opt/flight-price-bot/.env
+sudo chmod 600 /opt/flight-price-bot/.env
+```
+
+В контейнере путь к БД задаётся через `docker-compose.yml`:
+`DB_PATH=/data/flight_prices.db`. Это значение перекрывает `DB_PATH` из `.env`,
+поэтому отдельно указывать его в `.env` не обязательно.
+
+## GitHub Secrets в app-репозитории
+
+В app-репозитории открой Settings → Secrets and variables → Actions и добавь:
+
+| Secret | Значение |
+| --- | --- |
+| `VPS_HOST` | IP или домен VPS |
+| `VPS_PORT` | SSH-порт (обычно `22`) |
+| `VPS_USER` | `deploy` |
+| `VPS_SSH_KEY` | приватный SSH-ключ деплоя целиком |
+| `VPS_KNOWN_HOSTS` | вывод `ssh-keyscan` для VPS |
+
+Где взять ключ и `known_hosts`:
+
+```bash
+# на локальной машине
+ssh-keygen -t ed25519 -C "flight-price-bot-deploy" -f ~/.ssh/flight_price_bot_deploy
+cat ~/.ssh/flight_price_bot_deploy.pub   # добавить на VPS (шаг setup-vps.sh)
+cat ~/.ssh/flight_price_bot_deploy       # содержимое для VPS_SSH_KEY
+
+ssh-keyscan -p 22 <VPS_HOST>             # содержимое для VPS_KNOWN_HOSTS
+```
+
+Для нестандартного SSH-порта укажи `-p <PORT>`.
+
+## Первый деплой
+
+Сделай push в `main` app-репозитория или запусти workflow `CI/CD` вручную
+(GitHub Actions → Run workflow). Workflow сначала выполняет `ruff`, `mypy`, `pytest`,
+затем синхронизирует код в `/opt/flight-price-bot` и запускает Docker Compose.
+
+Проверка на VPS:
+
+```bash
+cd /opt/flight-price-bot
+docker compose ps
+docker compose logs --tail=100 bot
+ls -la data
+```
+
+Ожидается:
+
+- контейнер `bot` в статусе running/Up;
+- в логах нет ошибок токенов/конфигурации;
+- в `/opt/flight-price-bot/data/` появился файл `flight_prices.db`.
+
+## Проверка Slice 1 вручную через Telegram
+
+После успешного деплоя открой бота в Telegram и отправь:
+
+```text
+/start
+/set_route MOW LED 2027-01-15 2027-01-22
+/check
+```
+
+Ожидается:
+
+- `/start` — приветствие со списком `/set_route` и `/check`;
+- `/set_route` — подтверждение сохранения маршрута `MOW → LED` с датами;
+- `/check` — числовая цена в рублях или сообщение «Нет данных…»;
+- `/check` без предварительного `/set_route` — сообщение «Сначала задайте маршрут…».
+
+## Безопасность
+
+- не коммить `.env` и приватные ключи в репозитории;
+- держи права на `.env` равными `600`;
+- в этом репозитории не должно быть токенов и SSH-ключей;
+- входящие порты для бота не открываются: он работает через long polling.

@@ -1,0 +1,140 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+DEPLOY_USER="${DEPLOY_USER:-deploy}"
+APP_DIR="${APP_DIR:-/opt/flight-price-bot}"
+DATA_UID="${DATA_UID:-1000}"
+SSH_PORT="${SSH_PORT:-22}"
+PUBLIC_KEY="${1:-${DEPLOY_PUBKEY:-}}"
+
+if [[ "${EUID}" -ne 0 ]]; then
+    echo "Error: run this script as root (use sudo)." >&2
+    exit 1
+fi
+
+if [[ -z "${PUBLIC_KEY}" ]]; then
+    echo "Usage: sudo bash setup-vps.sh \"<public ssh key>\"" >&2
+    echo "   or: DEPLOY_PUBKEY=\"<public ssh key>\" sudo -E bash setup-vps.sh" >&2
+    exit 1
+fi
+
+if [[ ! "${PUBLIC_KEY}" =~ ^(ssh-|ecdsa-|sk-) ]]; then
+    echo "Error: public key must start with ssh-, ecdsa-, or sk-." >&2
+    exit 1
+fi
+
+if ! command -v apt-get >/dev/null 2>&1; then
+    echo "Error: apt-get is required (Ubuntu/Debian expected)." >&2
+    exit 1
+fi
+
+# shellcheck disable=SC1091
+. /etc/os-release
+if [[ "${ID:-}" != "ubuntu" && "${ID:-}" != "debian" ]]; then
+    echo "Error: unsupported distribution '${ID:-unknown}' (Ubuntu/Debian expected)." >&2
+    exit 1
+fi
+
+if ! [[ "${SSH_PORT}" =~ ^[0-9]+$ ]]; then
+    echo "Error: SSH_PORT must be a number." >&2
+    exit 1
+fi
+
+if ! [[ "${DATA_UID}" =~ ^[0-9]+$ ]]; then
+    echo "Error: DATA_UID must be a number." >&2
+    exit 1
+fi
+
+echo "==> Installing base packages"
+export DEBIAN_FRONTEND=noninteractive
+apt-get update
+apt-get install -y ca-certificates curl gnupg rsync ufw
+
+echo "==> Ensuring user '${DEPLOY_USER}' exists"
+if id -u "${DEPLOY_USER}" >/dev/null 2>&1; then
+    echo "User '${DEPLOY_USER}' already exists"
+else
+    useradd --create-home --shell /bin/bash "${DEPLOY_USER}"
+    echo "Created user '${DEPLOY_USER}'"
+fi
+
+DEPLOY_HOME="$(getent passwd "${DEPLOY_USER}" | cut -d: -f6)"
+if [[ -z "${DEPLOY_HOME}" || ! -d "${DEPLOY_HOME}" ]]; then
+    echo "Error: home directory for '${DEPLOY_USER}' not found." >&2
+    exit 1
+fi
+
+echo "==> Setting up SSH access for '${DEPLOY_USER}'"
+install -d -m 700 -o "${DEPLOY_USER}" -g "${DEPLOY_USER}" "${DEPLOY_HOME}/.ssh"
+touch "${DEPLOY_HOME}/.ssh/authorized_keys"
+if ! grep -qxF "${PUBLIC_KEY}" "${DEPLOY_HOME}/.ssh/authorized_keys"; then
+    printf '%s\n' "${PUBLIC_KEY}" >> "${DEPLOY_HOME}/.ssh/authorized_keys"
+    echo "Added public key to authorized_keys"
+else
+    echo "Public key already present in authorized_keys"
+fi
+chown "${DEPLOY_USER}:${DEPLOY_USER}" "${DEPLOY_HOME}/.ssh/authorized_keys"
+chmod 600 "${DEPLOY_HOME}/.ssh/authorized_keys"
+
+echo "==> Installing Docker Engine and Compose plugin"
+if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; then
+    echo "Docker and Compose plugin are already installed"
+else
+    install -m 0755 -d /etc/apt/keyrings
+    curl -fsSL "https://download.docker.com/linux/${ID}/gpg" \
+        -o /etc/apt/keyrings/docker.asc
+    chmod a+r /etc/apt/keyrings/docker.asc
+
+    ARCH="$(dpkg --print-architecture)"
+    CODENAME="${VERSION_CODENAME:?VERSION_CODENAME is not set in /etc/os-release}"
+    printf 'deb [arch=%s signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/%s %s stable\n' \
+        "${ARCH}" "${ID}" "${CODENAME}" \
+        > /etc/apt/sources.list.d/docker.list
+
+    apt-get update
+    apt-get install -y \
+        docker-ce \
+        docker-ce-cli \
+        containerd.io \
+        docker-buildx-plugin \
+        docker-compose-plugin
+    systemctl enable --now docker
+fi
+
+echo "==> Adding '${DEPLOY_USER}' to docker group"
+usermod -aG docker "${DEPLOY_USER}"
+
+echo "==> Preparing application directories"
+install -d -m 755 -o "${DEPLOY_USER}" -g "${DEPLOY_USER}" "${APP_DIR}"
+install -d -m 755 "${APP_DIR}/data"
+chown -R "${DEPLOY_USER}:${DEPLOY_USER}" "${APP_DIR}"
+chown -R "${DATA_UID}:${DATA_UID}" "${APP_DIR}/data"
+
+echo "==> Configuring firewall"
+ufw allow "${SSH_PORT}/tcp"
+ufw --force enable
+ufw status
+
+DOCKER_VERSION="$(docker --version 2>/dev/null || echo 'not available')"
+COMPOSE_VERSION="$(docker compose version 2>/dev/null || echo 'not available')"
+
+cat <<EOF
+
+==> VPS setup complete
+
+User:            ${DEPLOY_USER}
+Home:            ${DEPLOY_HOME}
+App directory:   ${APP_DIR}
+Data directory:  ${APP_DIR}/data (owner uid ${DATA_UID})
+SSH port:        ${SSH_PORT}
+Docker:          ${DOCKER_VERSION}
+Compose:         ${COMPOSE_VERSION}
+
+Manual next steps:
+1. Create ${APP_DIR}/.env with TELEGRAM_BOT_TOKEN and AVIASALES_API_TOKEN.
+   Set owner ${DEPLOY_USER}:${DEPLOY_USER} and permissions 600.
+2. Add SSH secrets to the app GitHub repository:
+   VPS_HOST, VPS_PORT, VPS_USER, VPS_SSH_KEY, VPS_KNOWN_HOSTS.
+3. Push to main in the app repository (or run the CI/CD workflow manually)
+   to deploy the bot into ${APP_DIR}.
+EOF
