@@ -62,6 +62,42 @@ ls -ld /opt/flight-price-bot /opt/flight-price-bot/data
 - `/opt/flight-price-bot` принадлежит `deploy:deploy`;
 - `/opt/flight-price-bot/data` принадлежит uid `1000`.
 
+## Как заходить на VPS после выполнения скрипта
+
+После выполнения скрипта парольный SSH-вход отключён, а вход возможен только
+по ключу. Тот же публичный ключ добавлен пользователям `deploy` и `root`.
+
+Вход как `deploy` (для работы с Docker и деплоя):
+
+```bash
+ssh -i ~/.ssh/flight_price_bot_deploy deploy@<VPS_HOST>
+```
+
+Вход как `root` (только по ключу):
+
+```bash
+ssh -i ~/.ssh/flight_price_bot_deploy root@<VPS_HOST>
+```
+
+Если SSH-порт не `22`:
+
+```bash
+ssh -i ~/.ssh/flight_price_bot_deploy -p <PORT> deploy@<VPS_HOST>
+ssh -i ~/.ssh/flight_price_bot_deploy -p <PORT> root@<VPS_HOST>
+```
+
+Важно:
+
+- после скрипта действуют `PasswordAuthentication no` и
+  `PermitRootLogin prohibit-password` — вход по паролю больше не работает;
+- **не закрывай текущую SSH-сессию**, пока не проверишь вход по ключу в новом
+  окне терминала;
+- используемый ключ должен совпадать с тем, который передавался в
+  `setup-vps.sh`;
+- если доступ по ключу не сработал, открой консоль VPS у провайдера, удали
+  `/etc/ssh/sshd_config.d/00-flight-price-bot-hardening.conf` и выполни
+  `systemctl reload ssh`.
+
 ## Заполнение `.env` на VPS
 
 При первом запуске скрипт создаёт `/opt/flight-price-bot/.env` с пустыми полями:
@@ -158,4 +194,5 @@ ls -la data
 - не коммить `.env` и приватные ключи в репозитории;
 - держи права на `.env` равными `600`;
 - в этом репозитории не должно быть токенов и SSH-ключей;
+- скрипт отключает парольный SSH-вход и оставляет только вход по ключу;
 - входящие порты для бота не открываются: он работает через long polling.

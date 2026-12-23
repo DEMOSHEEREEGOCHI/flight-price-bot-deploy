@@ -76,6 +76,51 @@ fi
 chown "${DEPLOY_USER}:${DEPLOY_USER}" "${DEPLOY_HOME}/.ssh/authorized_keys"
 chmod 600 "${DEPLOY_HOME}/.ssh/authorized_keys"
 
+echo "==> Setting up SSH access for root"
+install -d -m 700 -o root -g root /root/.ssh
+touch /root/.ssh/authorized_keys
+if ! grep -qxF "${PUBLIC_KEY}" /root/.ssh/authorized_keys; then
+    printf '%s\n' "${PUBLIC_KEY}" >> /root/.ssh/authorized_keys
+    echo "Added public key to /root/.ssh/authorized_keys"
+else
+    echo "Public key already present in /root/.ssh/authorized_keys"
+fi
+chown root:root /root/.ssh/authorized_keys
+chmod 600 /root/.ssh/authorized_keys
+
+echo "==> Enforcing key-only SSH authentication"
+install -d -m 755 /etc/ssh/sshd_config.d
+SSHD_HARDENING_FILE="/etc/ssh/sshd_config.d/00-flight-price-bot-hardening.conf"
+cat > "${SSHD_HARDENING_FILE}" <<'EOF'
+PubkeyAuthentication yes
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitEmptyPasswords no
+PermitRootLogin prohibit-password
+EOF
+chmod 600 "${SSHD_HARDENING_FILE}"
+
+if ! sshd -t; then
+    echo "Error: sshd configuration test failed; removing hardening drop-in." >&2
+    rm -f "${SSHD_HARDENING_FILE}"
+    exit 1
+fi
+
+SSHD_EFFECTIVE="$(sshd -T)"
+for expected in \
+    "pubkeyauthentication yes" \
+    "passwordauthentication no" \
+    "kbdinteractiveauthentication no" \
+    "permitrootlogin prohibit-password"; do
+    if ! grep -qx "${expected}" <<< "${SSHD_EFFECTIVE}"; then
+        echo "Error: effective sshd config mismatch, expected: ${expected}" >&2
+        rm -f "${SSHD_HARDENING_FILE}"
+        exit 1
+    fi
+done
+
+systemctl reload ssh 2>/dev/null || systemctl reload sshd
+
 echo "==> Installing Docker Engine and Compose plugin"
 if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; then
     echo "Docker and Compose plugin are already installed"
@@ -142,8 +187,11 @@ Home:            ${DEPLOY_HOME}
 App directory:   ${APP_DIR}
 Data directory:  ${APP_DIR}/data (owner uid ${DATA_UID})
 SSH port:        ${SSH_PORT}
+SSH access:      key-only (password authentication disabled, root login by key only)
 Docker:          ${DOCKER_VERSION}
 Compose:         ${COMPOSE_VERSION}
+
+Keep your current SSH session open until you verify key-based login in a new terminal.
 
 Manual next steps:
 1. Edit ${APP_DIR}/.env and fill in TELEGRAM_BOT_TOKEN and AVIASALES_API_TOKEN:
