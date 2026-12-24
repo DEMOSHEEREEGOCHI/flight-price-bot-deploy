@@ -158,8 +158,8 @@ ssh-keyscan -p 22 <VPS_HOST>             # содержимое для VPS_KNOWN
 затем собирает Docker-образ и публикует его в GHCR:
 
 ```text
-ghcr.io/demosheeregochi/flight-price-bot-app:latest
-ghcr.io/demosheeregochi/flight-price-bot-app:<commit-sha>
+ghcr.io/demosheereegochi/flight-price-bot-app:latest
+ghcr.io/demosheereegochi/flight-price-bot-app:<commit-sha>
 ```
 
 После этого на VPS синхронизируется только `docker-compose.yml`, выполняется
