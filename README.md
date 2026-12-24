@@ -154,8 +154,22 @@ ssh-keyscan -p 22 <VPS_HOST>             # содержимое для VPS_KNOWN
 ## Первый деплой
 
 Сделай push в `main` app-репозитория или запусти workflow `CI/CD` вручную
-(GitHub Actions → Run workflow). Workflow сначала выполняет `ruff`, `mypy`, `pytest`,
-затем синхронизирует код в `/opt/flight-price-bot` и запускает Docker Compose.
+(GitHub Actions → Run workflow). Workflow выполняет `ruff`, `mypy`, `pytest`,
+затем собирает Docker-образ и публикует его в GHCR:
+
+```text
+ghcr.io/demosheeregochi/flight-price-bot-app:latest
+ghcr.io/demosheeregochi/flight-price-bot-app:<commit-sha>
+```
+
+После этого на VPS синхронизируется только `docker-compose.yml`, выполняется
+`docker compose pull bot` и контейнер пересоздаётся с новым образом.
+
+После первого успешного `build` открой GitHub → Packages →
+`flight-price-bot-app` → Package settings и сделай пакет публичным, иначе
+VPS не сможет скачать образ без `docker login ghcr.io`. Если пакет должен
+остаться приватным, один раз выполни на VPS `docker login ghcr.io` под
+пользователем `deploy` с GitHub PAT (`read:packages`).
 
 Проверка на VPS:
 
