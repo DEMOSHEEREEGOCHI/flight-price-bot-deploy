@@ -165,12 +165,6 @@ ghcr.io/demosheereegochi/flight-price-bot-app:<commit-sha>
 После этого на VPS синхронизируется только `docker-compose.yml`, выполняется
 `docker compose pull bot` и контейнер пересоздаётся с новым образом.
 
-После первого успешного `build` открой GitHub → Packages →
-`flight-price-bot-app` → Package settings и сделай пакет публичным, иначе
-VPS не сможет скачать образ без `docker login ghcr.io`. Если пакет должен
-остаться приватным, один раз выполни на VPS `docker login ghcr.io` под
-пользователем `deploy` с GitHub PAT (`read:packages`).
-
 Проверка на VPS:
 
 ```bash
