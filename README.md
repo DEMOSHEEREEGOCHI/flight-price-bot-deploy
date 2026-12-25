@@ -197,6 +197,72 @@ ls -la data
 - `/check` — числовая цена в рублях или сообщение «Нет данных…»;
 - `/check` без предварительного `/set_route` — сообщение «Сначала задайте маршрут…».
 
+## Мониторинг
+
+После `setup-vps.sh` (до или после первого деплоя приложения) установи
+monitoring-стек:
+
+```bash
+cd flight-price-bot-deploy
+sudo bash install-monitoring.sh
+```
+
+Скрипт:
+- создаёт Docker-сеть `monitoring`, если её нет;
+- копирует конфигурацию `monitoring/` в `/opt/monitoring`;
+- создаёт `/opt/monitoring/.env` со случайным паролем Grafana (права `600`),
+  если файла ещё нет; существующий `.env` не перезаписывает;
+- запускает Prometheus, Grafana, Loki, Alloy, cAdvisor и node-exporter.
+
+Повторный запуск обновляет конфиги и дашборды, сохраняя `.env` и volumes с
+данными.
+
+### Вход в Grafana
+
+1. На локальной машине открой SSH-туннель:
+
+```bash
+ssh -N -L 3000:127.0.0.1:3000 deploy@<VPS_HOST>
+```
+
+Если SSH-порт не `22`, добавь `-p <PORT>`.
+
+2. Открой в браузере `http://127.0.0.1:3000`.
+
+3. Логин и пароль администратора посмотри на VPS:
+
+```bash
+sudo cat /opt/monitoring/.env
+```
+
+Используй значения `GF_SECURITY_ADMIN_USER` и `GF_SECURITY_ADMIN_PASSWORD`.
+
+### Что показывает дашборд
+
+Дашборд `Flight Price Bot` содержит:
+- статус `/metrics` бота и время с последнего `/check`;
+- CPU и память контейнера бота;
+- CPU, память и свободное место на VPS;
+- количество команд `/start`, `/set_route`, `/check`;
+- исходы `/check` (`price`, `no_data`, `api_error`, `no_watch`);
+- p95 latency `/check`;
+- запросы и retry к Aviasales;
+- логи бота и отдельную панель error-логов из Loki.
+
+Retention: метрики — 7 дней, логи — 48 часов.
+
+### Обслуживание
+
+```bash
+cd /opt/monitoring
+docker compose ps
+docker compose logs --tail=100 grafana
+docker compose up -d
+```
+
+Обновление стека: `git pull` в deploy-репозитории и повторный
+`sudo bash install-monitoring.sh`.
+
 ## Безопасность
 
 - не коммить `.env` и приватные ключи в репозитории;

@@ -148,6 +148,9 @@ fi
 echo "==> Ensuring Docker service is enabled and running"
 systemctl enable --now docker
 
+echo "==> Ensuring Docker network 'monitoring' exists"
+docker network inspect monitoring >/dev/null 2>&1 || docker network create monitoring
+
 echo "==> Adding '${DEPLOY_USER}' to docker group"
 usermod -aG docker "${DEPLOY_USER}"
 
