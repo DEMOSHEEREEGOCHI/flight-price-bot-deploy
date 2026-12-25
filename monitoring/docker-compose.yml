@@ -71,7 +71,12 @@ services:
     logging: *default-logging
 
   cadvisor:
-    image: gcr.io/cadvisor/cadvisor:v0.49.1
+    image: gcr.io/cadvisor/cadvisor:v0.62.0
+    privileged: true
+    command:
+      - --housekeeping_interval=15s
+      - --docker_only=true
+      - --disable_metrics=disk
     volumes:
       - /:/rootfs:ro
       - /var/run:/var/run:ro

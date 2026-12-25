@@ -263,6 +263,9 @@ docker compose up -d
 Обновление стека: `git pull` в deploy-репозитории и повторный
 `sudo bash install-monitoring.sh`.
 
+App-репозиторий на VPS не клонируется: CI собирает образ в GHCR и
+синхронизирует только `docker-compose.yml`.
+
 ## Безопасность
 
 - не коммить `.env` и приватные ключи в репозитории;
