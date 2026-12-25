@@ -60,7 +60,7 @@ echo "==> Validating monitoring compose configuration"
 echo "==> Starting monitoring stack"
 (
     cd "${INSTALL_DIR}"
-    docker compose up -d
+    docker compose up -d --force-recreate
 )
 
 echo "==> Monitoring stack status"
