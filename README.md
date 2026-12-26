@@ -221,8 +221,8 @@ sudo bash install-monitoring.sh
 
 1. На локальной машине открой SSH-туннель:
 
-```bash
-ssh -N -L 3000:127.0.0.1:3000 deploy@<VPS_HOST>
+```powershell
+ssh -i "$HOME\.ssh\flight_price_bot_deploy" -o IdentitiesOnly=yes -N -L 3000:127.0.0.1:3000 deploy@<VPS_HOST>
 ```
 
 Если SSH-порт не `22`, добавь `-p <PORT>`.
